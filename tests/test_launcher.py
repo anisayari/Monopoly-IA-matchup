@@ -10,6 +10,27 @@ from services.process_lifecycle import is_running, stop_child
 
 
 class PortTests(TestCase):
+    @patch("cleanup_ports.sys")
+    @patch("cleanup_ports.socket")
+    def test_linux_matches_server_reuse_but_still_reports_busy_ports(self, network, system):
+        system.platform = "linux"
+        del network.SO_EXCLUSIVEADDRUSE
+        probe = network.socket.return_value.__enter__.return_value
+        probe.bind.side_effect = [None, OSError("listening")]
+        self.assertEqual(cleanup_ports.check_ports(flask_only=True), {})
+        probe.setsockopt.assert_called_once_with(
+            network.SOL_SOCKET, network.SO_REUSEADDR, 1
+        )
+        self.assertEqual(list(cleanup_ports.check_ports(flask_only=True)), [5000])
+
+    @patch("cleanup_ports.socket")
+    def test_windows_probe_remains_exclusive(self, network):
+        probe = network.socket.return_value.__enter__.return_value
+        self.assertEqual(cleanup_ports.check_ports(flask_only=True), {})
+        probe.setsockopt.assert_called_once_with(
+            network.SOL_SOCKET, network.SO_EXCLUSIVEADDRUSE, 1
+        )
+
     @patch("cleanup_ports.socket.socket")
     def test_exact_ports_and_socket_release(self, socket):
         probe = socket.return_value.__enter__.return_value

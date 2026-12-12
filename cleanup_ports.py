@@ -5,6 +5,7 @@ from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 import json
 import socket
+import sys
 import time
 
 
@@ -28,6 +29,10 @@ def check_ports(flask_only=False):
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
                 if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                     probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                elif sys.platform == "linux":
+                    # Les serveurs HTTP Python peuvent redémarrer pendant TIME_WAIT.
+                    # Un serveur encore à l'écoute reste un conflit sous Linux.
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind((HOST, port))
         except OSError as exc:
             errors[port] = f"{service} ({HOST}:{port}) : {exc}"
