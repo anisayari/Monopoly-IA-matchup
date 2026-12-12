@@ -19,6 +19,7 @@ from src.core.game_loader import GameLoader
 from services.event_bus import EventBus, EventTypes
 from services.auto_start_manager import AutoStartManager
 from services.process_lifecycle import is_running as process_running, stop_child
+from services.user_settings import InvalidSettings, UserSettings
 from services.health_check_service import HealthCheckService
 from api.popup_endpoints import create_popup_blueprint
 import requests
@@ -46,6 +47,7 @@ contexte = None
 dolphin_process = None
 dme_process = None
 process_lock = threading.Lock()
+user_settings = UserSettings(config)
 terminal_output = []
 terminal_lock = threading.Lock()
 ai_process = None
@@ -693,42 +695,16 @@ def restart_game():
 
 @app.route('/api/config', methods=['GET', 'POST'])
 def manage_config():
-    """Gère la configuration de l'application"""
-    if request.method == 'GET':
-        # Renvoyer la configuration actuelle avec les valeurs par défaut
-        config_data = {
-            'dolphinPath': config.DOLPHIN_PATH,
-            'isoPath': config.MONOPOLY_ISO_PATH,
-            'savePath': config.SAVE_FILE_PATH,
-            'memoryEnginePath': config.DOLPHIN_MEMORY_ENGINE_PATH,
-            'refreshInterval': config.REFRESH_INTERVAL
-        }
-        return jsonify(config_data)
-    
-    if request.method == 'POST':
-        try:
-            # Mettre à jour la configuration
-            data = request.json
-            
-            # Mettre à jour les variables de configuration
-            if 'dolphin_path' in data:
-                config.DOLPHIN_PATH = data['dolphin_path']
-            if 'monopoly_iso_path' in data:
-                config.MONOPOLY_ISO_PATH = data['monopoly_iso_path']
-            if 'save_file_path' in data:
-                config.SAVE_FILE_PATH = data['save_file_path']
-            if 'memory_engine_path' in data:
-                config.DOLPHIN_MEMORY_ENGINE_PATH = data['memory_engine_path']
-            if 'refresh_interval' in data:
-                config.REFRESH_INTERVAL = int(data['refresh_interval'])
-            
-            # Sauvegarder la configuration dans le dossier config
-            with open(config.USER_CONFIG_FILE, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2)
-            
-            return jsonify({'success': True, 'message': 'Configuration updated successfully'})
-        except Exception as e:
-            return jsonify({'error': str(e)}), 500
+    """Lire les réglages publics ou enregistrer une modification partielle."""
+    if request.method != 'POST':
+        return jsonify(user_settings.snapshot())
+    try:
+        user_settings.save(request.get_json(silent=True))
+    except InvalidSettings as error:
+        return jsonify({"error": str(error)}), 400
+    except (OSError, ValueError, TypeError, RecursionError):
+        return jsonify({"error": "Configuration non enregistrée. Vérifiez le fichier local."}), 500
+    return jsonify({"success": True, "message": "Configuration updated successfully"})
 
 @app.route('/api/dolphin/status')
 def get_dolphin_status():
@@ -922,10 +898,11 @@ def get_monitor_status():
 @app.route('/api/ai/service/status')
 def get_ai_service_status():
     """Renvoie le statut du service IA interne"""
-    return jsonify({
-        'available': ai_service.available,
-        'model': 'gpt-4o-mini' if ai_service.available else None
-    })
+    # Lire l'état existant sans initialiser de client pour une sonde de santé.
+    module = sys.modules.get('services.ai_service')
+    service = getattr(module, '_ai_service_instance', None)
+    available = bool(getattr(service, 'available', False))
+    return jsonify({'available': available, 'model': 'gpt-4o-mini' if available else None})
 
 @app.route('/api/calibration/status')
 def get_calibration_status():
@@ -1189,11 +1166,10 @@ def force_context_update():
             'debug': debug_info,
             'context': contexte.context if contexte else None
         })
-    except Exception as e:
+    except Exception:
         return jsonify({
             'success': False,
-            'error': str(e),
-            'traceback': traceback.format_exc()
+            'error': 'Impossible de mettre à jour le contexte local.'
         }), 500
 
 def update_context_periodically():

@@ -2,6 +2,8 @@
  * Admin Panel JavaScript
  */
 
+import settings from './modules/config.js';
+
 // État de l'application
 let state = {
     systems: {
@@ -95,43 +97,8 @@ function initSystemControls() {
  * Initialise la configuration
  */
 async function initConfig() {
-    try {
-        const response = await fetch('/api/config');
-        const config = await response.json();
-        
-        document.getElementById('dolphin-path').value = config.dolphinPath || '';
-        document.getElementById('iso-path').value = config.isoPath || '';
-        document.getElementById('save-path').value = config.savePath || '';
-        document.getElementById('refresh-interval').value = (config.refreshInterval || 2000) / 1000;
-    } catch (error) {
-        console.error('Error loading config:', error);
-    }
-    
-    // Bouton de sauvegarde
-    document.getElementById('save-config-button')?.addEventListener('click', async () => {
-        const configData = {
-            dolphin_path: document.getElementById('dolphin-path').value,
-            monopoly_iso_path: document.getElementById('iso-path').value,
-            save_file_path: document.getElementById('save-path').value,
-            refresh_interval: parseInt(document.getElementById('refresh-interval').value) * 1000
-        };
-        
-        try {
-            const response = await fetch('/api/config', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(configData)
-            });
-            
-            if (response.ok) {
-                addLog('Configuration sauvegardée avec succès', 'success');
-            } else {
-                addLog('Erreur lors de la sauvegarde de la configuration', 'error');
-            }
-        } catch (error) {
-            addLog('Erreur lors de la sauvegarde de la configuration: ' + error.message, 'error');
-        }
-    });
+    settings.initSaveButton(addLog);
+    await settings.loadConfig();
 }
 
 /**

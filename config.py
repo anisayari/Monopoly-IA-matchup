@@ -3,8 +3,8 @@ Configuration pour l'application Monopoly Manager
 """
 
 import os
-import json
 from dotenv import load_dotenv
+from services.user_settings import runtime_settings
 
 # Chargement des variables d'environnement depuis le fichier .env
 load_dotenv()
@@ -22,13 +22,11 @@ PROGRAM_FILES_DIR = os.getenv("ProgramFiles", "C:/Program Files")
 os.makedirs(CONFIG_DIR, exist_ok=True)
 
 # Charger la configuration utilisateur si elle existe
-user_config = {}
-if os.path.exists(USER_CONFIG_FILE):
-    try:
-        with open(USER_CONFIG_FILE, 'r', encoding='utf-8') as f:
-            user_config = json.load(f)
-    except Exception as e:
-        print(f"Erreur lors du chargement de la configuration utilisateur: {e}")
+try:
+    user_config = runtime_settings(USER_CONFIG_FILE)
+except (OSError, ValueError, TypeError, RecursionError):
+    print("Lecture de la configuration impossible. Vérifiez le fichier local.")
+    user_config = {}
 
 # Configuration de Dolphin avec valeurs par défaut ou depuis la config utilisateur
 DOLPHIN_PATH = user_config.get('dolphin_path', os.path.join(PROGRAM_FILES_DIR, "Dolphin-x64", "Dolphin.exe"))

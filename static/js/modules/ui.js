@@ -11,58 +11,6 @@ let state = {
 };
 
 /**
- * Initialise les écouteurs d'événements pour l'interface
- */
-async function initUI() {
-    try {
-        // Charger la configuration
-        const response = await fetch('/api/config');
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const configData = await response.json();
-        
-        // Mettre à jour les champs de configuration
-        const dolphinPathInput = document.getElementById('dolphin-path');
-        const isoPathInput = document.getElementById('iso-path');
-        const savePathInput = document.getElementById('save-path');
-        const memoryEnginePathInput = document.getElementById('memory-engine-path');
-        const refreshIntervalInput = document.getElementById('refresh-interval');
-        
-        if (dolphinPathInput) {
-            dolphinPathInput.value = configData.dolphinPath || '';
-        }
-        
-        if (isoPathInput) {
-            isoPathInput.value = configData.isoPath || '';
-        }
-        
-        if (savePathInput) {
-            savePathInput.value = configData.savePath || '';
-        }
-        
-        if (memoryEnginePathInput) {
-            memoryEnginePathInput.value = configData.memoryEnginePath || '';
-        }
-        
-        if (refreshIntervalInput) {
-            refreshIntervalInput.value = (configData.refreshInterval || 2000) / 1000;
-        }
-    } catch (error) {
-        console.error('Error loading configuration:', error);
-        showNotification('Error loading configuration', 'error');
-    }
-
-    // Initialiser les autres composants de l'interface
-    this.setupConfigDropdown();
-    this.setupDolphinControls();
-    this.setupPlayerConfig();
-    
-    // Initialiser le bouton de sauvegarde de configuration
-    config.initSaveButton();
-}
-
-/**
  * Change l'onglet actif
  */
 function switchTab(tabId) {
@@ -522,32 +470,11 @@ const ui = {
         const configButton = document.getElementById('config-button');
         const configDropdown = document.getElementById('config-dropdown');
 
+        config.initSaveButton(showNotification);
         configButton.addEventListener('click', async () => {
             configDropdown.classList.toggle('hidden');
-            
-            // Si on ouvre le dropdown, charger la configuration actuelle
             if (!configDropdown.classList.contains('hidden')) {
-                try {
-                    const response = await fetch('/api/config');
-                    if (response.ok) {
-                        const configData = await response.json();
-                        
-                        // Mettre à jour les champs
-                        const dolphinPath = document.getElementById('dolphin-path');
-                        const isoPath = document.getElementById('iso-path');
-                        const savePath = document.getElementById('save-path');
-                        const memoryEnginePath = document.getElementById('memory-engine-path');
-                        const refreshInterval = document.getElementById('refresh-interval');
-                        
-                        if (dolphinPath) dolphinPath.value = configData.dolphinPath || '';
-                        if (isoPath) isoPath.value = configData.isoPath || '';
-                        if (savePath) savePath.value = configData.savePath || '';
-                        if (memoryEnginePath) memoryEnginePath.value = configData.memoryEnginePath || '';
-                        if (refreshInterval) refreshInterval.value = (configData.refreshInterval || 2000) / 1000;
-                    }
-                } catch (error) {
-                    console.error('Erreur lors du chargement de la configuration:', error);
-                }
+                await config.loadConfig();
             }
         });
 

@@ -1,132 +1,128 @@
-/**
- * Module de configuration
- * Gère le chargement et la sauvegarde de la configuration
- */
+/** Réglages communs aux panneaux principal et administrateur. */
+const FIELDS = [
+    ['dolphin-path', 'dolphinPath', 'dolphin_path'],
+    ['iso-path', 'isoPath', 'monopoly_iso_path'],
+    ['save-path', 'savePath', 'save_file_path'],
+    ['memory-engine-path', 'memoryEnginePath', 'memory_engine_path'],
+    ['refresh-interval', 'refreshInterval', 'refresh_interval']
+];
 
-import ui from './ui.js';
+let config = null;
+let pending = false;
+let button;
+let notify = () => {};
 
-// Configuration par défaut
-const DEFAULT_CONFIG = {
-    dolphinPath: "C:\\Users\\ayari\\Downloads\\dolphin-2412-x64\\Dolphin-x64\\Dolphin.exe",
-    isoPath: "C:\\Users\\ayari\\Downloads\\Monopoly Collection (Europe) (En,Fr)\\Monopoly Collection (Europe) (En,Fr).rvz",
-    refreshInterval: 2000
-};
-
-// État de la configuration
-let config = { ...DEFAULT_CONFIG };
-
-/**
- * Charge la configuration depuis l'API
- */
-async function loadConfig() {
-    try {
-        const response = await fetch('/api/config');
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        
-        const data = await response.json();
-        config = { ...DEFAULT_CONFIG, ...data };
-        
-        // Mettre à jour les champs de configuration dans l'interface
-        updateConfigFields();
-        
-        ui.showNotification('Configuration loaded', 'success');
-        return config;
-    } catch (error) {
-        console.error('Error loading config:', error);
-        ui.showNotification('Error loading configuration', 'error');
-        return null;
+function setPending(value) {
+    pending = value;
+    if (button) button.disabled = pending || !config;
+    for (const [id] of FIELDS) {
+        const input = document.getElementById(id);
+        if (input) input.disabled = pending || !config;
     }
 }
 
-/**
- * Met à jour les champs de configuration dans l'interface
- */
 function updateConfigFields() {
-    const dolphinPathInput = document.getElementById('dolphin-path');
-    const isoPathInput = document.getElementById('iso-path');
-    const refreshIntervalInput = document.getElementById('refresh-interval');
-    
-    if (dolphinPathInput) {
-        dolphinPathInput.value = config.dolphinPath || DEFAULT_CONFIG.dolphinPath;
-    }
-    
-    if (isoPathInput) {
-        isoPathInput.value = config.isoPath || DEFAULT_CONFIG.isoPath;
-    }
-    
-    if (refreshIntervalInput) {
-        refreshIntervalInput.value = (config.refreshInterval || DEFAULT_CONFIG.refreshInterval) / 1000;
+    if (!config) return;
+    for (const [id, key] of FIELDS) {
+        const input = document.getElementById(id);
+        if (input) input.value = key === 'refreshInterval' ? config[key] / 1000 : config[key];
     }
 }
 
-/**
- * Sauvegarde la configuration via l'API
- */
-async function saveConfig(newConfig) {
+// N'envoyer que les champs modifiés dans ce panneau. Un autre client a pu
+// enregistrer les autres champs depuis l'ouverture du formulaire.
+function changes() {
+    const patch = {};
+    for (const [id, key, name] of FIELDS) {
+        const input = document.getElementById(id);
+        if (!input) continue;
+        let value = input.value;
+        if (key === 'refreshInterval') {
+            const seconds = Number(value);
+            value = Math.round(seconds * 1000);
+            if (value / 1000 !== seconds) value = NaN;
+        }
+        if (value !== config[key]) patch[name] = value;
+    }
+    return patch;
+}
+
+async function loadConfig() {
+    // Réouvrir le panneau conserve aussi les modifications après un échec.
+    if (pending || (config && Object.keys(changes()).length)) return config;
+    setPending(true);
+    try {
+        const response = await fetch('/api/config', {cache: 'no-store'});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!FIELDS.every(([, key]) => key === 'refreshInterval'
+            ? Number.isInteger(data[key]) && data[key] > 0
+            : typeof data[key] === 'string')) throw new Error();
+        config = data;
+        updateConfigFields();
+        return config;
+    } catch {
+        notify('Chargement impossible. Rouvrez ce panneau ou rechargez la page.', 'error');
+        return null;
+    } finally {
+        setPending(false);
+    }
+}
+
+async function saveConfig(data) {
+    if (pending || !config) return false;
+    const patch = {};
+    const updated = {...config};
+    for (const [, key, name] of FIELDS) {
+        if (Object.hasOwn(data, name) || Object.hasOwn(data, key)) {
+            patch[name] = Object.hasOwn(data, name) ? data[name] : data[key];
+            updated[key] = patch[name];
+        }
+    }
+    if (!Object.keys(patch).length) {
+        notify('Aucune modification à enregistrer.', 'info');
+        return true;
+    }
+    if ('refresh_interval' in patch && (!Number.isInteger(patch.refresh_interval)
+        || patch.refresh_interval < 1000 || patch.refresh_interval > 2147483647)) {
+        notify('Indiquez un intervalle valide d’au moins une seconde.', 'error');
+        return false;
+    }
+    setPending(true);
     try {
         const response = await fetch('/api/config', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(newConfig)
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(patch)
         });
-        
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        
-        config = { ...config, ...newConfig };
-        ui.showNotification('Configuration sauvegardée avec succès', 'success');
+        if (!response.ok || !(await response.json()).success) throw new Error();
+        config = updated;
+        notify('Configuration sauvegardée avec succès.', 'success');
         return true;
-    } catch (error) {
-        console.error('Error saving config:', error);
-        ui.showNotification('Erreur lors de la sauvegarde de la configuration', 'error');
+    } catch {
+        notify('Enregistrement impossible. Vos modifications restent dans le formulaire.', 'error');
         return false;
+    } finally {
+        setPending(false);
     }
 }
 
-/**
- * Initialise l'écouteur du bouton de sauvegarde
- */
-function initSaveButton() {
+function initSaveButton(onNotice) {
     const saveButton = document.getElementById('save-config-button');
-    if (saveButton) {
-        saveButton.addEventListener('click', async () => {
-            const configData = {
-                dolphin_path: document.getElementById('dolphin-path')?.value || '',
-                monopoly_iso_path: document.getElementById('iso-path')?.value || '',
-                save_file_path: document.getElementById('save-path')?.value || '',
-                memory_engine_path: document.getElementById('memory-engine-path')?.value || '',
-                refresh_interval: (document.getElementById('refresh-interval')?.value || 2) * 1000
-            };
-            
-            await saveConfig(configData);
-        });
-    }
-}
-
-/**
- * Obtient une valeur de configuration
- */
-function getConfig(key) {
-    return config[key] || DEFAULT_CONFIG[key];
-}
-
-/**
- * Obtient toute la configuration
- */
-function getAllConfig() {
-    return { ...config };
+    if (!saveButton || saveButton === button) return;
+    if (onNotice) notify = onNotice;
+    button = saveButton;
+    setPending(pending);
+    button.addEventListener('click', () => {
+        if (!pending && config) return saveConfig(changes());
+    });
 }
 
 export default {
     loadConfig,
     saveConfig,
-    getConfig,
-    getAllConfig,
+    getConfig: key => config?.[key],
+    getAllConfig: () => ({...config}),
     updateConfigFields,
     initSaveButton
-}; 
+};

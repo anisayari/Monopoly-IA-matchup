@@ -321,6 +321,27 @@ If AI is unavailable, the system uses priority-based decisions:
 }
 ```
 
+The two local panels post only changed fields to `/api/config`. A partial update
+preserves the other entries in `config/user_config.json`. The form shows seconds,
+while `refresh_interval` is a positive integer in milliseconds. Use the five names
+above or their counterparts from GET. Invalid, duplicate or unknown settings
+return HTTP 400. Server options such as `flask_host` must be edited locally.
+
+The launcher replaces the file before applying changes in memory. An invalid
+JSON file or a failed write leaves the previous file available. Back up and
+repair invalid JSON, then retry. The lock coordinates requests in a single
+Flask process. Stop the launcher before editing this file with another program.
+
+### Offline launcher checks
+
+```bash
+python -m unittest discover -s tests -v
+node --test tests/settings.test.mjs
+```
+
+These checks use temporary files, simulated controls and mocked services.
+The JavaScript checks require Node.js 20 or newer.
+
 ### Environment Variables
 - `OPENAI_API_KEY` - For AI decisions
 - `REDIS_URL` - Redis connection (default: localhost:6379)
@@ -481,6 +502,10 @@ http://localhost:5000
 - GPU NVIDIA (pour OmniParser)
 - Dolphin Emulator
 - Windows 10/11
+
+### Réglages du lanceur
+
+Les deux formulaires enregistrent uniquement les champs modifiés dans `config/user_config.json`. Les secondes de l’interface sont converties en millisecondes pour le fichier et l’API. Une erreur laisse le brouillon disponible pour une nouvelle tentative. Si le fichier JSON est endommagé, faites-en une copie puis corrigez-le avant de réessayer. Arrêtez le lanceur avant une modification manuelle, car le verrou coordonne uniquement les requêtes d’un même processus Flask.
 
 ### Configuration des clés API
 
