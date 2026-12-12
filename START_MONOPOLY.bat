@@ -1,4 +1,6 @@
 @echo off
+setlocal
+cd /d "%~dp0" || exit /b 1
 cls
 title Monopoly IA - Complete System
 echo ================================================
@@ -8,66 +10,10 @@ echo.
 echo Starting system initialization...
 echo.
 
-:: Run cleanup script if it exists
-if exist cleanup_obsolete_files.bat (
-    echo [1/8] Cleaning up obsolete files...
-    call cleanup_obsolete_files.bat
-    echo       [OK]
-) else (
-    echo [1/8] Cleanup script not found, skipping...
-)
-
-:: Clean up ports from previous runs
-echo [2/8] Cleaning up ports from previous runs...
-if exist cleanup_ports.py (
-    python cleanup_ports.py
-    if %errorlevel% neq 0 (
-        echo       [WARNING] Some ports could not be cleaned
-        echo       You may need to close applications manually
-    )
-) else (
-    :: Fallback: Clean up critical ports manually
-    echo       Cleaning critical ports...
-    setlocal EnableDelayedExpansion
-    set ports_cleaned=0
-    
-    :: Port 5000 (Flask)
-    for /f "tokens=5" %%a in ('netstat -aon 2^>nul ^| findstr :5000 ^| findstr LISTENING') do (
-        taskkill /F /PID %%a >nul 2>&1
-        set /a ports_cleaned=1
-    )
-    
-    :: Port 8002 (OmniParser Official)
-    for /f "tokens=5" %%a in ('netstat -aon 2^>nul ^| findstr :8002 ^| findstr LISTENING') do (
-        taskkill /F /PID %%a >nul 2>&1
-        set /a ports_cleaned=1
-    )
-    
-    :: Port 7000 (AI Decision)
-    for /f "tokens=5" %%a in ('netstat -aon 2^>nul ^| findstr :7000 ^| findstr LISTENING') do (
-        taskkill /F /PID %%a >nul 2>&1
-        set /a ports_cleaned=1
-    )
-    
-    :: Port 8003 (AI Chat)
-    for /f "tokens=5" %%a in ('netstat -aon 2^>nul ^| findstr :8003 ^| findstr LISTENING') do (
-        taskkill /F /PID %%a >nul 2>&1
-        set /a ports_cleaned=1
-    )
-    
-    :: Port 8004 (AI Actions)
-    for /f "tokens=5" %%a in ('netstat -aon 2^>nul ^| findstr :8004 ^| findstr LISTENING') do (
-        taskkill /F /PID %%a >nul 2>&1
-        set /a ports_cleaned=1
-    )
-    
-    if !ports_cleaned!==1 (
-        echo       [OK] Ports cleaned
-    ) else (
-        echo       [OK] All ports available
-    )
-    endlocal
-)
+echo [1/8] Checking Python...
+python --version || goto startup_failed
+echo [2/8] Checking launcher files...
+if not exist "cleanup_ports.py" goto startup_failed
 
 :: Check calibration first
 echo [3/8] Checking calibration...
@@ -80,8 +26,8 @@ goto check_terminal_mode
 echo       [!] Calibration missing or invalid
 echo.
 echo Calibration is required for clicks to work properly.
-set /p response=Do you want to run calibration now? (Y/N): 
-if /i "%response%"=="Y" goto run_calibration
+choice /C YN /M "Run calibration now?"
+if not errorlevel 2 goto run_calibration
 echo Calibration skipped - Clicks might not work properly
 goto check_terminal_mode
 
@@ -92,8 +38,8 @@ python calibration\run_visual_calibration_complete.py
 if %errorlevel% neq 0 (
     echo [!] Calibration failed or cancelled
     echo.
-    set /p continue_response=Continue anyway? (Y/N): 
-    if /i "%continue_response%"=="N" exit /b 1
+    choice /C YN /M "Continue anyway?"
+    if errorlevel 2 exit /b 1
 )
 
 :check_terminal_mode
@@ -120,6 +66,7 @@ if %errorlevel% equ 0 (
 )
 
 :integrated_mode
+python cleanup_ports.py || goto startup_failed
 echo.
 echo [5/8] Starting services in integrated terminal...
 echo.
@@ -159,55 +106,45 @@ wt ^
 goto open_browser
 
 :classic_mode
+python cleanup_ports.py || goto startup_failed
 echo.
 echo [5/8] Starting services in separate windows...
-
-:: Clean up old processes
-echo Cleaning up old processes...
-taskkill /F /IM python.exe /FI "WINDOWTITLE eq Monopoly*" >nul 2>&1
-
-:: Clean up port 8002 specifically for OmniParser Official
-echo Checking port 8002...
-for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8002 ^| findstr LISTENING') do (
-    echo Killing process on port 8002 (PID: %%a)
-    taskkill /F /PID %%a >nul 2>&1
-)
-echo Done.
 
 :: Start Flask
 echo.
 echo Starting Flask server...
-start "Monopoly IA - Flask" cmd /k "cd /d %~dp0 && python app.py"
+start "Monopoly IA - Flask" cmd /k "python app.py"
 timeout /t 3 >nul
 
 :: Start OmniParser Official
 echo Starting OmniParser Official...
-start "Monopoly IA - OmniParser Official" cmd /k "cd /d %~dp0 && python omniparser_official_api.py"
+start "Monopoly IA - OmniParser Official" cmd /k "python omniparser_official_api.py"
 timeout /t 3 >nul
 
 :: Start Decision Server
 echo Starting AI Decision Server...
-start "Monopoly IA - Decision Server" cmd /k "cd /d %~dp0 && python services\unified_decision_server.py"
+start "Monopoly IA - Decision Server" cmd /k "python services\unified_decision_server.py"
 timeout /t 3 >nul
 
 :: Start Monitor
 echo Starting Monitor...
-start "Monopoly IA - Monitor" cmd /k "cd /d %~dp0 && python monitor_centralized.py"
+start "Monopoly IA - Monitor" cmd /k "python monitor_centralized.py"
 
 :: AI Chat terminal
 echo Starting AI Chat...
-start "Monopoly IA - AI Chat" cmd /k "cd /d %~dp0 && python ai_chat_server.py"
+start "Monopoly IA - AI Chat" cmd /k "python ai_chat_server.py"
 
 :: AI Actions terminal
 echo Starting AI Actions terminal...
-start "Monopoly IA - AI Actions" cmd /k "cd /d %~dp0 && echo === AI ACTIONS (Game Context) === && timeout /t 15 && python ai_actions_server.py"
+start "Monopoly IA - AI Actions" cmd /k "echo === AI ACTIONS (Game Context) === && timeout /t 15 && python ai_actions_server.py"
 
 goto open_browser
 
 :minimal_mode
+python cleanup_ports.py --flask-only || goto startup_failed
 echo.
 echo [5/8] Starting minimal mode (Flask only)...
-start "Monopoly IA - Flask" cmd /k "cd /d %~dp0 && python app.py"
+start "Monopoly IA - Flask" cmd /k "python app.py"
 echo.
 echo [i] You can start other services manually from the Admin panel
 goto open_browser
@@ -215,8 +152,8 @@ goto open_browser
 :open_browser
 echo.
 echo [6/8] Opening web interface...
-timeout /t 3 >nul
-start http://localhost:5000
+python cleanup_ports.py --wait-ui || goto startup_failed
+start "" http://127.0.0.1:5000
 
 echo.
 echo [7/8] Auto-launch check...
@@ -230,8 +167,8 @@ if exist "config\autolaunch.txt" (
     
     :: Launch Dolphin via Flask API
     echo Launching Dolphin automatically...
-    curl -s -X POST http://localhost:5000/api/start-dolphin >nul 2>&1
-    if %errorlevel% equ 0 (
+    curl --fail --silent --show-error --max-time 60 --noproxy "*" -X POST http://127.0.0.1:5000/api/dolphin >nul
+    if not errorlevel 1 (
         echo [OK] Dolphin launched successfully!
     ) else (
         echo [!] Failed to auto-launch Dolphin
@@ -268,3 +205,9 @@ echo.
 echo ================================================
 echo.
 pause
+exit /b 0
+
+:startup_failed
+echo [!] Launch interrupted. Check the diagnostics above.
+pause
+exit /b 1

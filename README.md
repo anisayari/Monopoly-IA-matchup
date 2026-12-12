@@ -187,10 +187,10 @@ START_MONOPOLY.bat
 ```
 
 This will:
-- Clean up old processes
+- Check the required loopback ports without stopping unrelated applications
 - Check calibration status
 - Offer terminal mode options (integrated, classic, minimal)
-- Start OmniParser with GPU (port 8000)
+- Start OmniParser Official (port 8002)
 - Launch Flask server (port 5000)
 - Start Unified Decision Server (port 7000)
 - Start Monitor service
@@ -358,9 +358,10 @@ The system tracks:
    - Run calibration: `python calibration\run_visual_calibration_complete.py`
    - Or use Admin Panel > Calibration
 
-6. **Port 8000 already in use**
-   - The system automatically cleans up ports on startup
-   - If issue persists, manually stop conflicting process
+6. **Port already in use**
+   - Run `python cleanup_ports.py` to identify unavailable ports.
+   - Close the conflicting service manually. The launcher leaves other applications running.
+   - Minimal mode checks only port 5000. The full launcher also uses 7000, 8002, 8003 and 8004.
 
 ### Debug Tools
 ```bash

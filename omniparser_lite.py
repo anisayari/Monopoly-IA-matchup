@@ -666,4 +666,4 @@ async def parse_image(request: ImageRequest):
 if __name__ == "__main__":
     print("\n🚀 Démarrage du serveur OmniParser Lite sur http://localhost:8000")
     print("   Appuyez sur Ctrl+C pour arrêter\n")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

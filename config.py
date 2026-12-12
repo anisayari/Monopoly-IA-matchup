@@ -49,7 +49,7 @@ if not os.path.exists(SAVE_FILE_PATH):
 # Configuration de l'application Flask
 FLASK_HOST = user_config.get('flask_host', "127.0.0.1")
 FLASK_PORT = user_config.get('flask_port', 5000)
-FLASK_DEBUG = user_config.get('flask_debug', True)
+FLASK_DEBUG = user_config.get('flask_debug', False)
 
 # Intervalle de rafraîchissement du contexte (en millisecondes)
 REFRESH_INTERVAL = user_config.get('refresh_interval', 2000)

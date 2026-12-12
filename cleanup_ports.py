@@ -1,154 +1,78 @@
-#!/usr/bin/env python3
-"""
-Script de nettoyage des ports utilisés par le système Monopoly IA
-Tue tous les processus qui utilisent les ports configurés
-"""
+"""Contrôle non destructif des ports du lanceur Windows."""
 
-import os
-import sys
-import subprocess
-import platform
+import argparse
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
+import json
 import socket
-from colorama import init, Fore, Style
+import time
 
-# Initialiser colorama
-init()
 
-# Liste des ports utilisés par le système
-PORTS_TO_CHECK = [
-    (5000, "Flask App"),
-    (7000, "AI Decision Server"),
-    (8000, "OmniParser Server"),
-    (8001, "Popup Service"),
-    (8002, "AI Service"),
-    (8003, "AI Chat Monitor"),
-    (8004, "AI Actions Monitor"),
-    (9000, "Monitor Centralisé")
-]
+SERVICES = {
+    5000: "Flask",
+    7000: "AI Decision",
+    8002: "OmniParser Official",
+    8003: "AI Chat",
+    8004: "AI Actions",
+}
+HOST = "127.0.0.1"
 
-def is_windows():
-    """Vérifie si on est sur Windows"""
-    return platform.system().lower() == 'windows'
 
-def check_port(port):
-    """Vérifie si un port est utilisé"""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(1)
-    result = sock.connect_ex(('localhost', port))
-    sock.close()
-    return result == 0  # True si le port est utilisé
+def check_ports(flask_only=False):
+    """Tester la liaison TCP exacte, sans rechercher ni arrêter de processus."""
+    errors = {}
+    for port, service in SERVICES.items():
+        if flask_only and port != 5000:
+            continue
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                probe.bind((HOST, port))
+        except OSError as exc:
+            errors[port] = f"{service} ({HOST}:{port}) : {exc}"
+    return errors
 
-def get_pid_using_port_windows(port):
-    """Trouve le PID du processus utilisant un port sur Windows"""
+
+def flask_ready():
+    """Seule la réponse de santé de cette application autorise la suite."""
     try:
-        # Utiliser netstat pour trouver le processus
-        cmd = f'netstat -ano | findstr :{port}'
-        result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-        
-        if result.stdout:
-            lines = result.stdout.strip().split('\n')
-            for line in lines:
-                parts = line.split()
-                if len(parts) >= 5 and f':{port}' in parts[1]:
-                    # Le PID est le dernier élément
-                    return int(parts[-1])
-    except Exception as e:
-        print(f"Erreur lors de la recherche du PID: {e}")
-    return None
-
-def get_pid_using_port_unix(port):
-    """Trouve le PID du processus utilisant un port sur Unix/Linux"""
-    try:
-        # Utiliser lsof pour trouver le processus
-        cmd = f'lsof -ti:{port}'
-        result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-        
-        if result.stdout:
-            return int(result.stdout.strip())
-    except Exception as e:
-        print(f"Erreur lors de la recherche du PID: {e}")
-    return None
-
-def kill_process_windows(pid):
-    """Tue un processus sur Windows"""
-    try:
-        cmd = f'taskkill /F /PID {pid}'
-        result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-        return result.returncode == 0
-    except:
+        with closing(HTTPConnection(HOST, 5000, timeout=1)) as connection:
+            connection.request("GET", "/health")
+            response = connection.getresponse()
+            if response.status != 200:
+                return False
+            data = json.loads(response.read(4096))
+            return (isinstance(data, dict) and data.get("service") == "monopoly-ia"
+                    and data.get("status") == "healthy")
+    except (OSError, HTTPException, ValueError):
         return False
 
-def kill_process_unix(pid):
-    """Tue un processus sur Unix/Linux"""
-    try:
-        os.kill(pid, 9)  # SIGKILL
-        return True
-    except:
-        return False
 
-def cleanup_port(port, service_name):
-    """Nettoie un port spécifique"""
-    print(f"\n{Fore.CYAN}Vérification du port {port} ({service_name})...{Style.RESET_ALL}")
-    
-    if not check_port(port):
-        print(f"  {Fore.GREEN}✓ Port {port} disponible{Style.RESET_ALL}")
-        return True
-    
-    print(f"  {Fore.YELLOW}⚠ Port {port} utilisé{Style.RESET_ALL}")
-    
-    # Trouver le PID
-    if is_windows():
-        pid = get_pid_using_port_windows(port)
-    else:
-        pid = get_pid_using_port_unix(port)
-    
-    if pid:
-        print(f"  {Fore.YELLOW}→ Processus trouvé (PID: {pid}){Style.RESET_ALL}")
-        
-        # Tuer le processus
-        if is_windows():
-            success = kill_process_windows(pid)
-        else:
-            success = kill_process_unix(pid)
-        
-        if success:
-            print(f"  {Fore.GREEN}✓ Processus tué avec succès{Style.RESET_ALL}")
-            return True
-        else:
-            print(f"  {Fore.RED}✗ Impossible de tuer le processus{Style.RESET_ALL}")
-            return False
-    else:
-        print(f"  {Fore.RED}✗ Impossible de trouver le processus{Style.RESET_ALL}")
-        return False
-
-def main():
-    """Fonction principale"""
-    print(f"{Fore.BLUE}{'=' * 50}{Style.RESET_ALL}")
-    print(f"{Fore.BLUE}     NETTOYAGE DES PORTS - MONOPOLY IA{Style.RESET_ALL}")
-    print(f"{Fore.BLUE}{'=' * 50}{Style.RESET_ALL}")
-    
-    all_cleaned = True
-    
-    for port, service_name in PORTS_TO_CHECK:
-        if not cleanup_port(port, service_name):
-            all_cleaned = False
-    
-    print(f"\n{Fore.BLUE}{'=' * 50}{Style.RESET_ALL}")
-    
-    if all_cleaned:
-        print(f"{Fore.GREEN}✓ Tous les ports ont été nettoyés avec succès!{Style.RESET_ALL}")
-        return 0
-    else:
-        print(f"{Fore.YELLOW}⚠ Certains ports n'ont pas pu être nettoyés{Style.RESET_ALL}")
-        print(f"{Fore.YELLOW}  Vous devrez peut-être fermer manuellement les applications{Style.RESET_ALL}")
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--flask-only", action="store_true", help="Mode minimal")
+    modes.add_argument("--wait-ui", action="store_true", help="Attendre Flask après le lancement")
+    args = parser.parse_args(argv)
+    if args.wait_ui:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if flask_ready():
+                return 0
+            time.sleep(0.5)
+        print("Flask ne répond pas sur le port 5000. Consultez le terminal Flask.")
         return 1
 
+    errors = check_ports(args.flask_only)
+    for message in errors.values():
+        print(message)
+    if errors:
+        print("Ports indisponibles. Fermez les services concernés avant de relancer.")
+        return 1
+    print("Ports disponibles.")
+    return 0
+
+
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        print(f"\n{Fore.YELLOW}Nettoyage interrompu par l'utilisateur{Style.RESET_ALL}")
-        sys.exit(1)
-    except Exception as e:
-        print(f"\n{Fore.RED}Erreur: {e}{Style.RESET_ALL}")
-        sys.exit(1)
+    raise SystemExit(main())

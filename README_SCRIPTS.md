@@ -29,8 +29,21 @@ Le script principal pour démarrer tout le système. Il offre 3 modes :
 ### `cleanup_dolphin.bat`
 Nettoie les processus Dolphin et Memory Engine restants.
 
-### `stop_port_8000.bat`
-Arrête les processus utilisant le port 8000 (OmniParser).
+### `clean_ports.bat` et `cleanup_ports.py`
+
+Vérifiez les ports 5000, 7000, 8002, 8003 et 8004 avant le lancement.
+`python cleanup_ports.py --flask-only` vérifie uniquement le port 5000.
+Un conflit interrompt le lancement avec le code 1. Fermez vous-même le
+service concerné avant de relancer. Le diagnostic ne termine aucun processus.
+
+Le lanceur attend une réponse valide de `/health` pendant 30 secondes avant
+d’ouvrir l’interface et d’exécuter l’éventuel démarrage automatique. Pour le
+lancement par fichier batch, gardez le port Flask par défaut (5000).
+Les processus Dolphin ouverts indépendamment du serveur se ferment depuis
+leur propre fenêtre.
+
+Pour vérifier ces protections hors ligne, lancez
+`python -m unittest discover -s tests -p test_launcher.py`.
 
 ### `start_omniparser_native.bat`
 Lance OmniParser en mode natif (sans Docker).

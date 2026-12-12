@@ -203,7 +203,7 @@ async def parse_image(request: ImageRequest):
 
 if __name__ == "__main__":
     print("🚀 Démarrage du serveur OmniParser officiel sur http://localhost:8001")
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host="127.0.0.1", port=8001)
 """
     
     with open("omniparser_official_server.py", "w") as f:

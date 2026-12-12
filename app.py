@@ -18,6 +18,7 @@ from src.game.listeners import MonopolyListeners
 from src.core.game_loader import GameLoader
 from services.event_bus import EventBus, EventTypes
 from services.auto_start_manager import AutoStartManager
+from services.process_lifecycle import is_running as process_running, stop_child
 from services.health_check_service import HealthCheckService
 from api.popup_endpoints import create_popup_blueprint
 import requests
@@ -43,6 +44,8 @@ app.register_blueprint(create_popup_blueprint(
 game = None
 contexte = None
 dolphin_process = None
+dme_process = None
+process_lock = threading.Lock()
 terminal_output = []
 terminal_lock = threading.Lock()
 ai_process = None
@@ -64,9 +67,12 @@ def check_and_init_game():
         for w in windows:
             if "monopoly" in w.title.lower():
                 dolphin_running = True
-                print("🎮 Dolphin détecté en cours d'exécution !")
+                if not game:
+                    print("🎮 Dolphin détecté en cours d'exécution !")
                 break
         
+        if not dolphin_running and dolphin_process is True:
+            dolphin_process = game = contexte = None
         if dolphin_running and not game:
             print("🔄 Tentative d'initialisation du contexte...")
             # Tenter de se connecter à Dolphin Memory Engine
@@ -80,7 +86,8 @@ def check_and_init_game():
                     if game and contexte:
                         print("🎲 Jeu et contexte initialisés avec succès !")
                         # Marquer dolphin_process comme actif même si on ne l'a pas lancé nous-mêmes
-                        dolphin_process = True  # Placeholder pour indiquer que Dolphin est actif
+                        if dolphin_process is None:
+                            dolphin_process = True
                     else:
                         print("⚠️  Échec de l'initialisation du jeu")
                 else:
@@ -92,32 +99,21 @@ def check_and_init_game():
 
 def check_dolphin_status():
     """Vérifie périodiquement si Dolphin est toujours en cours d'exécution"""
-    global dolphin_process, game, contexte
-    
+    global dolphin_process, dme_process, game, contexte
+
     while True:
-        time.sleep(2)  # Vérifier toutes les 2 secondes
-        
-        # Si on n'a pas encore de jeu initialisé, essayer de le charger
-        if not game:
-            check_and_init_game()
-        
-        if dolphin_process:
-            # Vérifier si le processus est toujours actif (et que ce n'est pas juste True)
-            if dolphin_process != True and dolphin_process.poll() is not None:
-                # Dolphin s'est fermé
+        time.sleep(2)
+        with process_lock:
+            if dolphin_process is not None and not process_running(dolphin_process):
                 add_log("Dolphin s'est fermé de manière inattendue", "warning")
-                dolphin_process = None
-                game = None
-                contexte = None
-                
-                # Nettoyer les processus associés
+                dolphin_process = game = contexte = None
                 try:
-                    subprocess.run(['taskkill', '/F', '/IM', 'DolphinMemoryEngine.exe'], 
-                                 creationflags=subprocess.CREATE_NO_WINDOW,
-                                 stderr=subprocess.PIPE,
-                                 stdout=subprocess.PIPE)
-                except:
-                    pass
+                    stop_child(dme_process)
+                    dme_process = None
+                except (OSError, subprocess.TimeoutExpired):
+                    add_log("Arrêt incomplet du processus auxiliaire", "warning")
+            if not game or dolphin_process is True:
+                check_and_init_game()
 
 def initialize_game():
     """Initialise le jeu Monopoly et le contexte en utilisant le code existant dans main.py"""
@@ -242,7 +238,7 @@ def capture_terminal_output():
     
     while True:
         # Capturer la sortie du processus Dolphin
-        if dolphin_process:
+        if dolphin_process is not None and dolphin_process is not True:
             try:
                 output = dolphin_process.stdout.readline()
                 if output and output.strip():  # Ignorer les lignes vides
@@ -256,24 +252,12 @@ def capture_terminal_output():
         time.sleep(0.1)
 
 def cleanup_existing_processes():
-    """Nettoie les processus Dolphin et Memory Engine existants"""
-    try:
-        # Tuer tous les processus Dolphin.exe
-        subprocess.run(['taskkill', '/F', '/IM', 'Dolphin.exe'], 
-                     creationflags=subprocess.CREATE_NO_WINDOW,
-                     stderr=subprocess.PIPE,
-                     stdout=subprocess.PIPE)
-    except:
-        pass  # Ignorer si aucun processus Dolphin n'est en cours
-        
-    try:
-        # Tuer tous les processus DolphinMemoryEngine.exe
-        subprocess.run(['taskkill', '/F', '/IM', 'DolphinMemoryEngine.exe'], 
-                     creationflags=subprocess.CREATE_NO_WINDOW,
-                     stderr=subprocess.PIPE,
-                     stdout=subprocess.PIPE)
-    except:
-        pass  # Ignorer si aucun processus Memory Engine n'est en cours
+    """Arrête uniquement les processus enfants mémorisés par ce serveur."""
+    global dolphin_process, dme_process
+    stop_child(dme_process)
+    dme_process = None
+    stop_child(dolphin_process)
+    dolphin_process = None
 
 # Routes Flask
 @app.route('/')
@@ -317,7 +301,7 @@ def get_context():
                 pass
         
         # Si Dolphin n'est pas en cours d'exécution ET qu'on n'a pas de contexte, renvoyer un contexte initial
-        if (not dolphin_process or (dolphin_process != True and dolphin_process.poll() is not None)) and not contexte:
+        if not process_running(dolphin_process) and not contexte:
             return jsonify({
                 "global": {
                     "status": "stopped",
@@ -409,7 +393,7 @@ def manage_players():
     global game
     
     # Vérifier si Dolphin est en cours d'exécution
-    if not dolphin_process or dolphin_process.poll() is not None:
+    if not process_running(dolphin_process):
         return jsonify({"error": "Dolphin n'est pas en cours d'exécution"}), 503
         
     # Vérifier si le jeu est initialisé
@@ -460,7 +444,7 @@ def update_player_money():
     global game, contexte
 
     # Vérifier si Dolphin est en cours d'exécution
-    if not dolphin_process or (dolphin_process != True and dolphin_process.poll() is not None):
+    if not process_running(dolphin_process):
         return jsonify({"error": "Dolphin n'est pas en cours d'exécution"}), 503
 
     # Vérifier si le jeu est initialisé
@@ -521,7 +505,18 @@ def update_player_money():
 @app.route('/api/dolphin', methods=['POST', 'DELETE'])
 def manage_dolphin():
     """Gère le démarrage et l'arrêt de Dolphin"""
-    global dolphin_process, game, contexte, monitor_process
+    if not process_lock.acquire(blocking=False):
+        return jsonify({"error": "Une opération est déjà en cours"}), 409
+    try:
+        if dolphin_process is True:
+            return jsonify({"error": "Fermez Dolphin depuis sa fenêtre externe."}), 409
+        return _manage_owned_dolphin()
+    finally:
+        process_lock.release()
+
+
+def _manage_owned_dolphin():
+    global dolphin_process, dme_process, game, contexte, monitor_process
     
     if request.method == 'POST':
         try:
@@ -529,10 +524,6 @@ def manage_dolphin():
             add_log("Démarrage de tous les systèmes...", "info")
             
             # Ne pas lancer les systèmes ici - on attend que Dolphin soit démarré
-            
-            # Nettoyer les processus existants
-            print("Nettoyage des processus existants...")
-            cleanup_existing_processes()
             
             # Vérifier que les fichiers existent
             print(f"Vérification des chemins...")
@@ -542,6 +533,10 @@ def manage_dolphin():
             if not os.path.exists(config.MONOPOLY_ISO_PATH):
                 return jsonify({"error": f"Fichier ISO introuvable: {config.MONOPOLY_ISO_PATH}"}), 500
             
+            # Vérifier les fichiers avant de fermer une partie en cours.
+            cleanup_existing_processes()
+            game = contexte = None
+
             # Démarrer Dolphin avec le jeu et la sauvegarde
             print(f"Lancement de Dolphin: {config.DOLPHIN_PATH}")
             try:
@@ -739,7 +734,7 @@ def manage_config():
 def get_dolphin_status():
     """Renvoie l'état actuel de Dolphin"""
     try:
-        is_running = dolphin_process is not None and dolphin_process.poll() is None
+        is_running = process_running(dolphin_process)
         is_game_initialized = game is not None
         
         return jsonify({
@@ -966,7 +961,7 @@ def start_calibration():
     """Lance le processus de calibration"""
     try:
         # Choisir le script selon si Dolphin est en cours ou non
-        is_dolphin_running = dolphin_process is not None and dolphin_process.poll() is None
+        is_dolphin_running = process_running(dolphin_process)
         
         # Always use the complete visual calibration script
         calibration_script = os.path.join(config.WORKSPACE_DIR, 'calibration', 'run_visual_calibration_complete.py')

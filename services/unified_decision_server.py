@@ -173,7 +173,7 @@ class UnifiedDecisionServer:
                 return jsonify({'success': False, 'error': str(e)}), 500
     
     
-    def run(self, host='0.0.0.0', port=7000):
+    def run(self, host='127.0.0.1', port=7000):
         """Lance le serveur"""
         self.logger.info(f"Starting Unified Decision Server on {host}:{port}")
         self.app.run(host=host, port=port, debug=False)
