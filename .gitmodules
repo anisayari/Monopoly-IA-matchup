@@ -1,0 +1,3 @@
+[submodule "omniparser_official"]
+	path = omniparser_official
+	url = https://github.com/microsoft/OmniParser.git
